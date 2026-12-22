@@ -189,6 +189,34 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
 .loan{padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 .loan:first-of-type{padding-top:4px}
 .lhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.wnav{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:center}
+.wstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 6px}
+.wstat{display:flex;flex-direction:column;background:var(--bg);border-radius:12px;padding:10px 12px;min-width:0}
+.wstat b{font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wchart{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;height:170px;margin-top:14px}
+.wcol{display:grid;grid-template-rows:1fr 1fr auto;cursor:pointer;border-radius:8px;padding:0 2px}
+.wcol.today{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.wup,.wdn{display:flex;justify-content:center}
+.wup{align-items:flex-end;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+.wdn{align-items:flex-start}
+.wup i,.wdn i{display:block;width:min(22px,70%);min-height:0}
+.wup i{border-radius:4px 4px 0 0}
+.wdn i{border-radius:0 0 4px 4px}
+.winc{background:var(--inc)}
+.wexp{background:var(--exp)}
+.wday{font-size:.72rem;color:var(--muted);text-align:center;padding-top:4px}
+.wleg{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
+.wleg span{display:inline-flex;align-items:center;gap:6px}
+.wleg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.wh{font-size:.95rem;margin:18px 0 6px}
+.wcat{padding:6px 0}
+.wcat .t{display:flex;justify-content:space-between;gap:10px;font-size:.92rem}
+.wcat .bar i{background:var(--ui)}
+.wtab td,.wtab th{white-space:nowrap}
+@media(max-width:480px){.wstats{grid-template-columns:1fr;gap:6px}.wstat{flex-direction:row;justify-content:space-between;align-items:center;padding:8px 12px}.wtab td,.wtab th{padding-left:3px;padding-right:3px;font-size:.84rem}}
+.wtab tr.cur td{font-weight:600}
+:root{--inc:#2f9e44;--exp:#A8201A}
+:root[data-theme="dark"]{--inc:#2f9e44;--exp:#f0635a}
 </style>
 </head>
 <body>
@@ -299,7 +327,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
   function setCheck(k,v){if(v)L.k[k]=1;else delete L.k[k];persist();}
   function clearChecks(){L.k={};persist();}
   var ACC={bar:"Bargeld",konto:"Konto",spar:"Sparbuch"},WDN=["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
-  var payCash=true,finMode="out",finEdit=null,finAll=false,fixOpen=false,loanOpen=false,loanAct=null;
+  var payCash=true,finMode="out",finEdit=null,finAll=false,fixOpen=false,loanOpen=false,loanAct=null,weekOff=0;
   function r2(v){return Math.round(v*100)/100;}
   function usdFmt(v){v=r2(v);return (v<0?"−":"")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});}
   function amount(s){s=String(s||"").replace(/[\s$]/g,"");if(s.indexOf(",")>-1)s=s.replace(/\./g,"").replace(",",".");var v=parseFloat(s);return isFinite(v)?r2(v):NaN;}
@@ -315,7 +343,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     if(o.fix)f.paid[o.fix]=1;
     if(o.loan){var ln=loanById(o.loan);if(ln)ln.rest=r2(Math.max(0,ln.rest-o.amt));}
     o.t=Date.now();o.id="b"+o.t+Math.random().toString(36).slice(2,6);
-    f.log.unshift(o);if(f.log.length>300)f.log.length=300;
+    f.log.unshift(o);if(f.log.length>1000)f.log.length=1000;
     persist();return o;
   }
   function unbook(id){
@@ -333,6 +361,88 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     if(fin().paid[ln.id+"|"+isoDay(ws)])d.setDate(d.getDate()+7);
     var n=ln.rate>0?Math.ceil(r2(ln.rest/ln.rate)):0,end=new Date(d);if(n>0)end.setDate(d.getDate()+(n-1)*7);
     return {n:n,next:d,end:end,paid:r2(ln.total-ln.rest),pct:ln.total>0?Math.min(100,Math.round((ln.total-ln.rest)/ln.total*100)):0};
+  }
+  var CAT={in:"Einnahmen",fix:"Fixkosten",loan:"Kredite & Leasing",shop:"Einkäufe",out:"Sonstige Ausgaben"};
+  function catOf(o){
+    if(o.typ==="in")return "in";
+    if(o.typ==="shop")return "shop";
+    if(o.typ==="loan"||(o.typ==="fix"&&o.loan))return "loan";
+    if(o.typ==="fix")return "fix";
+    if(o.typ==="out")return "out";
+    return null; // Umbuchung oder Korrektur
+  }
+  function weekStats(off){
+    var ws=weekStart(new Date());ws.setDate(ws.getDate()+off*7);
+    var we=new Date(ws);we.setDate(ws.getDate()+7);
+    var s={ws:ws,inc:0,exp:0,move:0,set:0,cat:{},days:[0,1,2,3,4,5,6].map(function(){return {inc:0,exp:0}}),src:{}};
+    fin().log.forEach(function(o){
+      if(o.t<ws.getTime()||o.t>=we.getTime())return;
+      var c=catOf(o),di=(new Date(o.t).getDay()+6)%7;
+      if(o.typ==="move"){s.move+=o.amt;return;}
+      if(!c){s.set++;return;}
+      if(c==="in"){s.inc+=o.amt;s.days[di].inc+=o.amt;var k=o.text||"Einnahme";s.src[k]=(s.src[k]||0)+o.amt;}
+      else{s.exp+=o.amt;s.days[di].exp+=o.amt;s.cat[c]=(s.cat[c]||0)+o.amt;}
+    });
+    s.inc=r2(s.inc);s.exp=r2(s.exp);s.bal=r2(s.inc-s.exp);return s;
+  }
+  function weekView(){
+    var s=weekStats(weekOff),we=new Date(s.ws);we.setDate(s.ws.getDate()+6);
+    var kids=[];
+    var prev=btn("‹",function(){weekOff--;render();},"stp"),next=btn("›",function(){if(weekOff<0){weekOff++;render();}},"stp");
+    prev.setAttribute("aria-label","Vorherige Woche");next.setAttribute("aria-label","Nächste Woche");next.disabled=weekOff>=0;
+    kids.push(el("div",{className:"wnav"},[prev,el("div",{},[el("b",{text:ddmm(s.ws)+" – "+ddmm(we)}),el("div",{className:"muted small",text:weekOff===0?"diese Woche":weekOff===-1?"letzte Woche":"vor "+(-weekOff)+" Wochen"})]),next]));
+    function st(lbl,val,cls){return el("div",{className:"wstat"},[el("span",{className:"muted small",text:lbl}),el("b",{className:cls,text:val})]);}
+    kids.push(el("div",{className:"wstats"},[st("Einnahmen","+"+usdFmt(s.inc),"pos"),st("Ausgaben","−"+usdFmt(s.exp),"neg"),st("Saldo",(s.bal>0?"+":"")+usdFmt(s.bal),s.bal<0?"neg":s.bal>0?"pos":"")]));
+    // Tageschart
+    var mx=Math.max.apply(null,s.days.map(function(d){return Math.max(d.inc,d.exp)}).concat([0]));
+    if(mx>0){
+      var t0=new Date(),todayIdx=weekOff===0?(t0.getDay()+6)%7:-1,DN=["Mo","Di","Mi","Do","Fr","Sa","So"];
+      var ch=el("div",{className:"wchart",role:"img"});
+      ch.setAttribute("aria-label","Einnahmen und Ausgaben pro Tag");
+      s.days.forEach(function(d,i){
+        var col=el("div",{className:"wcol"+(i===todayIdx?" today":"")});
+        col.title=DN[i]+": Einnahmen +"+usdFmt(d.inc)+", Ausgaben −"+usdFmt(d.exp);
+        col.appendChild(el("div",{className:"wup"},[el("i",{className:"winc",style:"height:"+(d.inc/mx*100)+"%"})]));
+        col.appendChild(el("div",{className:"wdn"},[el("i",{className:"wexp",style:"height:"+(d.exp/mx*100)+"%"})]));
+        col.appendChild(el("span",{className:"wday",text:DN[i]}));
+        col.onclick=function(){toast(col.title);};
+        ch.appendChild(col);
+      });
+      kids.push(ch);
+      kids.push(el("div",{className:"wleg muted small"},[el("span",{},[el("i",{className:"winc"}),"Einnahmen (nach oben)"]),el("span",{},[el("i",{className:"wexp"}),"Ausgaben (nach unten)"])]));
+    }else kids.push(el("p",{className:"muted",text:"In dieser Woche gibt es noch keine Einnahmen oder Ausgaben."}));
+    // Wofür
+    var cats=["fix","loan","shop","out"].filter(function(k){return s.cat[k]>0});
+    if(cats.length){
+      kids.push(el("h4",{className:"wh",text:"Wofür ging Geld raus?"}));
+      cats.sort(function(a,b){return s.cat[b]-s.cat[a]}).forEach(function(k){
+        var pct=Math.round(s.cat[k]/s.exp*100);
+        kids.push(el("div",{className:"wcat"},[el("div",{className:"t"},[el("span",{text:CAT[k]}),el("b",{text:usdFmt(s.cat[k])+" · "+pct+" %"})]),el("div",{className:"bar",style:"margin:4px 0 0"},[el("i",{style:"width:"+pct+"%"})])]));
+      });
+    }
+    var srcs=Object.keys(s.src).sort(function(a,b){return s.src[b]-s.src[a]});
+    if(srcs.length){
+      kids.push(el("h4",{className:"wh",text:"Woher kam Geld?"}));
+      srcs.slice(0,5).forEach(function(k){kids.push(li(k,el("b",{text:usdFmt(s.src[k])})));});
+      if(srcs.length>5)kids.push(el("p",{className:"muted small",text:"… und "+(srcs.length-5)+" weitere"}));
+    }
+    var notes=[];
+    if(s.move>0)notes.push("Umgebucht: "+usdFmt(s.move)+" (zählt nicht als Einnahme oder Ausgabe)");
+    if(s.set)notes.push(plural(s.set,"Stand-Korrektur","Stand-Korrekturen")+" nicht mitgezählt");
+    if(notes.length)kids.push(el("p",{className:"muted small",style:"margin:12px 0 0",text:notes.join(" · ")}));
+    // Letzte 8 Wochen
+    var rows=[];for(var i=0;i>-8;i--)rows.push(weekStats(i));
+    if(rows.some(function(r){return r.inc||r.exp})){
+      kids.push(el("h4",{className:"wh",text:"Letzte 8 Wochen"}));
+      var t=el("table",{className:"wtab"},[el("tr",{},["Woche","Einnahmen","Ausgaben","Saldo"].map(function(x){return el("th",{text:x})}))]);
+      rows.forEach(function(r,i){
+        var tr=el("tr",{className:-i===weekOff?"cur":""},[el("td",{text:ddmm(r.ws)}),el("td",{className:r.inc?"pos":"muted",text:r.inc?"+"+usdFmt(r.inc):"–"}),el("td",{className:r.exp?"neg":"muted",text:r.exp?"−"+usdFmt(r.exp):"–"}),el("td",{className:r.bal<0?"neg":r.bal>0?"pos":"",text:(r.inc||r.exp)?(r.bal>0?"+":"")+usdFmt(r.bal):"–"})]);
+        tr.style.cursor="pointer";tr.title="Diese Woche oben anzeigen";tr.onclick=function(){weekOff=-i;render();};
+        t.appendChild(tr);
+      });
+      kids.push(el("div",{className:"scroll"},[t]));
+    }
+    return card("Wochenübersicht",kids);
   }
   function dmy(d){return ddmm(d)+d.getFullYear();}
   function weekStart(d){d=new Date(d.getFullYear(),d.getMonth(),d.getDate());var wd=(d.getDay()+6)%7;d.setDate(d.getDate()-wd);return d;}
@@ -1025,6 +1135,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
           toast(ACC[k]+": jetzt "+usdFmt(v)+".");render();
         },"primary"),btn("Abbrechen",function(){finEdit=null;render();})]),eerr]));
     }
+    w.appendChild(weekView());
     // Neue Buchung
     var modes=[["out","Ausgabe"],["in","Einnahme"],["move","Umbuchen"]];
     var seg=el("div",{className:"seg",style:"margin:0 0 4px"});
