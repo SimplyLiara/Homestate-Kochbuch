@@ -1135,7 +1135,6 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
           toast(ACC[k]+": jetzt "+usdFmt(v)+".");render();
         },"primary"),btn("Abbrechen",function(){finEdit=null;render();})]),eerr]));
     }
-    w.appendChild(weekView());
     // Neue Buchung
     var modes=[["out","Ausgabe"],["in","Einnahme"],["move","Umbuchen"]];
     var seg=el("div",{className:"seg",style:"margin:0 0 4px"});
@@ -1172,6 +1171,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     },"primary")]));
     kids.push(berr);
     w.appendChild(card("Neue Buchung",kids));
+    w.appendChild(weekView());
     // Fixkosten
     var fw=fixWeek(),ws=weekStart(new Date()),we=new Date(ws);we.setDate(ws.getDate()+6);
     var sumAll=fw.reduce(function(s,o){return s+o.x.amt},0),sumOpen=fw.filter(function(o){return !o.paid}).reduce(function(s,o){return s+o.x.amt},0);
