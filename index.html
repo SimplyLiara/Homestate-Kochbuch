@@ -217,6 +217,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
 .wtab tr.cur td{font-weight:600}
 :root{--inc:#2f9e44;--exp:#A8201A}
 :root[data-theme="dark"]{--inc:#2f9e44;--exp:#f0635a}
+.ftiles.pes{grid-template-columns:repeat(2,1fr)}
 </style>
 </head>
 <body>
@@ -326,14 +327,17 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
   function checks(){return L?L.k:{};}
   function setCheck(k,v){if(v)L.k[k]=1;else delete L.k[k];persist();}
   function clearChecks(){L.k={};persist();}
-  var ACC={bar:"Bargeld",konto:"Konto",spar:"Sparbuch"},WDN=["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
-  var payCash=true,finMode="out",finEdit=null,finAll=false,fixOpen=false,loanOpen=false,loanAct=null,weekOff=0;
+  var ACC={bar:"Bargeld",konto:"Konto",spar:"Sparbuch",pbar:"Pesos bar",pnpc:"Pesos beim NPC"},USDACC=["bar","konto","spar"],PESACC=["pbar","pnpc"],WDN=["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+  var payCash=true,payPeso=false,finMode="out",finEdit=null,finAll=false,fixOpen=false,loanOpen=false,loanAct=null,weekOff=0;
   function r2(v){return Math.round(v*100)/100;}
+  function isPeso(a){return a==="pbar"||a==="pnpc";}
+  function pesoFmt(v){v=r2(v);return (v<0?"−":"")+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" ₽";}
+  function accFmt(v,a){return isPeso(a)?pesoFmt(v):usdFmt(v);}
   function usdFmt(v){v=r2(v);return (v<0?"−":"")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});}
   function amount(s){s=String(s||"").replace(/[\s$]/g,"");if(s.indexOf(",")>-1)s=s.replace(/\./g,"").replace(",",".");var v=parseFloat(s);return isFinite(v)?r2(v):NaN;}
   function fin(){
     if(!L.f)L.f={};var f=L.f;
-    ["bar","konto","spar"].forEach(function(k){if(typeof f[k]!=="number")f[k]=0;});
+    Object.keys(ACC).forEach(function(k){if(typeof f[k]!=="number")f[k]=0;});
     f.fix=f.fix||[];f.paid=f.paid||{};f.log=f.log||[];f.loans=f.loans||[];return f;
   }
   function book(o){
@@ -374,10 +378,11 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
   function weekStats(off){
     var ws=weekStart(new Date());ws.setDate(ws.getDate()+off*7);
     var we=new Date(ws);we.setDate(ws.getDate()+7);
-    var s={ws:ws,inc:0,exp:0,move:0,set:0,cat:{},days:[0,1,2,3,4,5,6].map(function(){return {inc:0,exp:0}}),src:{}};
+    var s={ws:ws,inc:0,exp:0,move:0,set:0,pinc:0,pexp:0,cat:{},days:[0,1,2,3,4,5,6].map(function(){return {inc:0,exp:0}}),src:{}};
     fin().log.forEach(function(o){
       if(o.t<ws.getTime()||o.t>=we.getTime())return;
       var c=catOf(o),di=(new Date(o.t).getDay()+6)%7;
+      if(isPeso(o.from||o.to)){if(c==="in")s.pinc+=o.amt;else if(c)s.pexp+=o.amt;return;}
       if(o.typ==="move"){s.move+=o.amt;return;}
       if(!c){s.set++;return;}
       if(c==="in"){s.inc+=o.amt;s.days[di].inc+=o.amt;var k=o.text||"Einnahme";s.src[k]=(s.src[k]||0)+o.amt;}
@@ -414,7 +419,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     // Wofür
     var cats=["fix","loan","shop","out"].filter(function(k){return s.cat[k]>0});
     if(cats.length){
-      kids.push(el("h4",{className:"wh",text:"Wofür ging Geld raus?"}));
+      kids.push(el("h4",{className:"wh",text:"Wofür ging Geld raus? (Dollar)"}));
       cats.sort(function(a,b){return s.cat[b]-s.cat[a]}).forEach(function(k){
         var pct=Math.round(s.cat[k]/s.exp*100);
         kids.push(el("div",{className:"wcat"},[el("div",{className:"t"},[el("span",{text:CAT[k]}),el("b",{text:usdFmt(s.cat[k])+" · "+pct+" %"})]),el("div",{className:"bar",style:"margin:4px 0 0"},[el("i",{style:"width:"+pct+"%"})])]));
@@ -425,6 +430,11 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       kids.push(el("h4",{className:"wh",text:"Woher kam Geld?"}));
       srcs.slice(0,5).forEach(function(k){kids.push(li(k,el("b",{text:usdFmt(s.src[k])})));});
       if(srcs.length>5)kids.push(el("p",{className:"muted small",text:"… und "+(srcs.length-5)+" weitere"}));
+    }
+    if(s.pinc||s.pexp){
+      kids.push(el("h4",{className:"wh",text:"Pesos"}));
+      kids.push(li("Eingenommen",el("b",{className:s.pinc?"pos":"muted",text:"+"+pesoFmt(s.pinc)})));
+      kids.push(li("Ausgegeben",el("b",{className:s.pexp?"neg":"muted",text:"−"+pesoFmt(s.pexp)})));
     }
     var notes=[];
     if(s.move>0)notes.push("Umgebucht: "+usdFmt(s.move)+" (zählt nicht als Einnahme oder Ausgabe)");
@@ -877,7 +887,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       adm=card("Noch zu pflegen",ak,(np||ne||!TOK)?"warn":"");
     }
     var F0=fin(),due=fixWeek().filter(function(o){return o.due&&!o.paid});
-    var fkids=[el("div",{className:"fmini"},Object.keys(ACC).map(function(k){return el("div",{},[el("span",{className:"muted small",text:ACC[k]}),el("b",{className:F0[k]<0?"neg":"",text:usdFmt(F0[k])})])}))];
+    var fkids=[el("div",{className:"fmini"},Object.keys(ACC).map(function(k){return el("div",{},[el("span",{className:"muted small",text:ACC[k]}),el("b",{className:F0[k]<0?"neg":"",text:accFmt(F0[k],k)})])}))];
     due.forEach(function(o){fkids.push(li(o.x.label+" · "+usdFmt(o.x.amt)+(o.days<0?" (überfällig)":" (heute)"),btn("Bezahlt",function(){payFix(o);},"primary")));});
     F0.loans.filter(function(l){return l.rest>0}).forEach(function(l){fkids.push(el("p",{className:"muted small",style:"margin:8px 0 0",text:l.kind+" "+l.name+": noch "+usdFmt(l.rest)+" offen ("+loanInfo(l).pct+" % abbezahlt)"}));});
     var nxt=fixWeek().filter(function(o){return !o.due&&!o.paid})[0];
@@ -1032,6 +1042,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
         var both=pl.singles&&!split;
         line(pShop,{key:r.key+"#g",name:r.name,q:q,e:e,g:g,ing:r.name,units:both?pl.units:pl.packs*pk.size,bp:pl.packs,bs:both?pl.singles:0,pn:pk.name,
           usd:pl.packs*(pk.usd||0)+(both?pl.singles*r.usd:0),priced:both?pl.priced:pok,
+          mxn:pl.packs*(pk.mxn||0)+(both?pl.singles*(r.mxn||0):0),pok:(pk.mxn||0)>0&&(!both||(r.mxn||0)>0),
           txt:fmt(pl.packs)+"× "+pk.name+(both?" + "+fmt(pl.singles)+"× "+r.name+" einzeln":"")+(pk.name.indexOf(r.name)<0?" ("+r.name+")":"")});
       }
       if(pl.singles&&(!pl.packs||split)){
@@ -1041,7 +1052,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
         else if(note)q2.push(el("div",{className:"muted",text:note}));
         var e2=[el("div",{text:ok?money(r.usd,r.mxn):"Preis fehlt"})],g2=[el("div",{text:ok?money(pl.singles*r.usd,pl.singles*r.mxn):"–"})];
         if(r.wt>0){e2.push(el("div",{className:"muted",text:kg(r.wt)}));g2.push(el("div",{className:"muted",text:kg(r.wt*pl.singles)}));}
-        line(r.m.shop,{key:r.key,name:r.name,q:q2,e:e2,g:g2,ing:r.name,units:pl.singles,bp:0,bs:pl.singles,usd:pl.singles*r.usd,priced:ok,
+        line(r.m.shop,{key:r.key,name:r.name,q:q2,e:e2,g:g2,ing:r.name,units:pl.singles,bp:0,bs:pl.singles,usd:pl.singles*r.usd,priced:ok,mxn:pl.singles*(r.mxn||0),pok:(r.mxn||0)>0,
           txt:fmt(pl.singles)+"× "+r.name+(split?" (einzeln)":"")});
       }
     });
@@ -1050,22 +1061,35 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     actions.appendChild(btn("Einkauf erledigt",function(){
       var ck=checks(),sel=allLines().filter(function(o){return ck[o.key]});
       if(!sel.length){toast("Hake zuerst ab, was du gekauft hast.",true);return;}
-      var cost=Math.round(sel.reduce(function(s,o){return s+(o.usd||0)},0)*100)/100,unp=sel.filter(function(o){return !o.priced}).length;
-      var pay=payCash&&cost>0;
-      if(!confirm(plural(sel.length,"abgehakte Position","abgehakte Positionen")+" in deinen Bestand buchen"+(pay?" und "+usdFmt(cost)+" vom Bargeld abziehen":"")+"?"+(pay&&unp?"\n\nHinweis: Bei "+plural(unp,"Position","Positionen")+" fehlt der Preis, sie sind im Betrag nicht enthalten.":"")+(pay&&fin().bar-cost<0?"\n\nAchtung: Dein Bargeld wird damit negativ ("+usdFmt(fin().bar-cost)+").":"")))return;
+      var inPeso=payPeso?sel.filter(function(o){return o.pok}):[],inUsd=sel.filter(function(o){return inPeso.indexOf(o)<0});
+      var cost=r2(inUsd.reduce(function(s,o){return s+(o.usd||0)},0)),pcost=r2(inPeso.reduce(function(s,o){return s+(o.mxn||0)},0));
+      var unp=inUsd.filter(function(o){return !o.priced}).length;
+      var pay=payCash&&cost>0,payP=pcost>0,parts=[];
+      if(payP)parts.push(pesoFmt(pcost)+" von deinen Pesos (bar)");
+      if(pay)parts.push(usdFmt(cost)+" vom Bargeld");
+      var warn="";
+      if(pay&&unp)warn+="\n\nHinweis: Bei "+plural(unp,"Position","Positionen")+" fehlt der Preis, sie sind im Betrag nicht enthalten.";
+      if(payPeso&&inUsd.length&&inPeso.length)warn+="\n\n"+(inUsd.length===1?"1 Position hat keinen Pesos-Preis und wird ":inUsd.length+" Positionen haben keinen Pesos-Preis und werden ")+(payCash?"in Dollar bezahlt.":"nicht abgerechnet.");
+      if(pay&&fin().bar-cost<0)warn+="\n\nAchtung: Dein Bargeld wird damit negativ ("+usdFmt(fin().bar-cost)+").";
+      if(payP&&fin().pbar-pcost<0)warn+="\n\nAchtung: Deine Pesos (bar) werden damit negativ ("+pesoFmt(fin().pbar-pcost)+").";
+      if(!confirm(plural(sel.length,"abgehakte Position","abgehakte Positionen")+" in deinen Bestand buchen"+(parts.length?" und "+parts.join(" und ")+" abziehen":"")+"?"+warn))return;
       var P=packs(),txt=[];
       sel.forEach(function(o){
         if(o.bp){P[o.ing]=(P[o.ing]||0)+o.bp;txt.push(fmt(o.bp)+"× "+o.pn);}
         if(o.bs){L.s[o.ing]=Math.round(((L.s[o.ing]||0)+o.bs)*1000)/1000;txt.push(fmt(o.bs)+"× "+o.ing);}
         delete L.k[o.key];
       });
-      if(pay)book({typ:"shop",from:"bar",amt:cost,text:"Einkauf: "+sel.map(function(o){return o.ing}).slice(0,4).join(", ")+(sel.length>4?" …":"")});
+      function itext(a){return "Einkauf: "+a.map(function(o){return o.ing}).slice(0,4).join(", ")+(a.length>4?" …":"");}
+      if(pay)book({typ:"shop",from:"bar",amt:cost,text:itext(inUsd)});
+      if(payP)book({typ:"shop",from:"pbar",amt:pcost,text:itext(inPeso)});
       persist();
-      toast("Eingebucht: "+txt.join(", ")+"."+(pay?" "+usdFmt(cost)+" vom Bargeld abgezogen.":""));
+      toast("Eingebucht: "+txt.join(", ")+"."+(parts.length?" Abgezogen: "+parts.join(", ")+".":""));
       render();
     },"primary"));
     var pc=el("input",{type:"checkbox",checked:payCash});pc.onchange=function(){payCash=pc.checked;};
     actions.appendChild(el("label",{className:"chk"},[pc,"Vom Bargeld abziehen"]));
+    var pp=el("input",{type:"checkbox",checked:payPeso});pp.onchange=function(){payPeso=pp.checked;};
+    actions.appendChild(el("label",{className:"chk"},[pp,"Mit Pesos bezahlen, wo möglich"]));
     actions.appendChild(btn("Als Text kopieren",function(){
       var ck=checks(),out=["Einkaufsliste – "+(me.charName||me.name),""],n=0,usd=0,mp=0;
       Object.keys(shops).sort().forEach(function(s){
@@ -1115,43 +1139,50 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     w.appendChild(el("h2",{text:"Finanzen"}));
     w.appendChild(el("p",{className:"muted",style:"margin-top:-6px",text:"Deine eigenen Finanzen. Tippe auf einen Stand, um ihn zu korrigieren."}));
     // Stände
-    var tl=el("div",{className:"ftiles"});
-    Object.keys(ACC).forEach(function(k){
-      var b=el("button",{type:"button",className:"tile ftile"+(finEdit===k?" on":"")},[el("span",{className:"ts",text:ACC[k]}),el("b",{className:f[k]<0?"neg":"",text:usdFmt(f[k])})]);
-      b.onclick=function(){finEdit=finEdit===k?null:k;render();};tl.appendChild(b);
-    });
-    w.appendChild(tl);
-    w.appendChild(el("p",{className:"muted small",style:"margin:6px 2px 0",text:"Gesamt: "+usdFmt(f.bar+f.konto+f.spar)}));
+    function tiles(keys,cls){
+      var tl=el("div",{className:"ftiles"+(cls?" "+cls:"")});
+      keys.forEach(function(k){
+        var b=el("button",{type:"button",className:"tile ftile"+(finEdit===k?" on":"")},[el("span",{className:"ts",text:ACC[k]}),el("b",{className:f[k]<0?"neg":"",text:accFmt(f[k],k)})]);
+        b.onclick=function(){finEdit=finEdit===k?null:k;render();};tl.appendChild(b);
+      });
+      return tl;
+    }
+    w.appendChild(tiles(USDACC));
+    w.appendChild(tiles(PESACC,"pes"));
+    w.appendChild(el("p",{className:"muted small",style:"margin:6px 2px 0",text:"Gesamt: "+usdFmt(f.bar+f.konto+f.spar)+" · Pesos: "+pesoFmt(f.pbar+f.pnpc)}));
     if(finEdit){
       var ei=el("input",{value:String(f[finEdit]).replace(".",","),inputMode:"decimal"});ei.setAttribute("aria-label","Neuer Stand "+ACC[finEdit]);
       var eerr=el("p",{className:"msg",role:"alert"});
       w.appendChild(card(ACC[finEdit]+" korrigieren",[
         el("p",{className:"muted small",style:"margin:0",text:"Trage ein, wie viel du gerade wirklich hast. Der Unterschied wird im Verlauf als Korrektur vermerkt."}),
-        field("Neuer Stand in $",ei),
+        field("Neuer Stand in "+(isPeso(finEdit)?"₽":"$"),ei),
         el("div",{className:"row"},[btn("Übernehmen",function(){
           var v=amount(ei.value);if(isNaN(v)){eerr.textContent="Bitte gib einen Betrag ein, z. B. 1250 oder 1.250,50.";return;}
           var k=finEdit,d=r2(v-f[k]);finEdit=null;
           if(d!==0)book(d>0?{typ:"set",to:k,amt:d,text:"Stand korrigiert"}:{typ:"set",from:k,amt:-d,text:"Stand korrigiert"});
-          toast(ACC[k]+": jetzt "+usdFmt(v)+".");render();
+          toast(ACC[k]+": jetzt "+accFmt(v,k)+".");render();
         },"primary"),btn("Abbrechen",function(){finEdit=null;render();})]),eerr]));
     }
     // Neue Buchung
     var modes=[["out","Ausgabe"],["in","Einnahme"],["move","Umbuchen"]];
     var seg=el("div",{className:"seg",style:"margin:0 0 4px"});
     modes.forEach(function(m){var b=btn(m[1],function(){finMode=m[0];render();});b.setAttribute("aria-pressed",finMode===m[0]);seg.appendChild(b);});
-    function accSel(val){return el("select",{},Object.keys(ACC).map(function(k){return el("option",{value:k,text:ACC[k],selected:k===val})}));}
+    function accSel(val,usdOnly){return el("select",{},(usdOnly?USDACC:Object.keys(ACC)).map(function(k){return el("option",{value:k,text:ACC[k],selected:k===val})}));}
     var amt=el("input",{inputMode:"decimal",placeholder:"z. B. 250"}),note=el("input",{maxLength:80,placeholder:finMode==="in"?"z. B. Lohn":finMode==="out"?"z. B. Tankstelle":"optional"});
     var fromS=accSel(finMode==="move"?"konto":"bar"),toS=accSel(finMode==="move"?"bar":finMode==="in"?"konto":"bar");
     var berr=el("p",{className:"msg",role:"alert"});
-    var kids=[seg,field("Betrag in $",amt)];
+    var amtF=field("Betrag in $",amt);
+    function updCur(){var a=finMode==="in"?toS.value:fromS.value;amtF.firstChild.textContent="Betrag in "+(isPeso(a)?"₽ (Pesos)":"$");}
+    fromS.onchange=updCur;toS.onchange=updCur;
+    var kids=[seg,amtF];
     if(finMode==="out")kids.push(field("Bezahlt von",fromS));
     if(finMode==="in")kids.push(field("Eingang auf",toS));
     if(finMode==="move"){
       kids.push(el("div",{className:"two"},[field("Von",fromS),field("Nach",toS)]));
       var chips=el("div",{className:"chips qchips"});
-      [["Abheben","konto","bar"],["Einzahlen","bar","konto"],["Sparen","konto","spar"],["Bar sparen","bar","spar"],["Vom Sparbuch","spar","konto"]].forEach(function(q){
+      [["Abheben","konto","bar"],["Einzahlen","bar","konto"],["Sparen","konto","spar"],["Bar sparen","bar","spar"],["Vom Sparbuch","spar","konto"],["Pesos einlagern","pbar","pnpc"],["Pesos abholen","pnpc","pbar"]].forEach(function(q){
         var c=el("button",{type:"button",className:"chip",text:q[0]+" ("+ACC[q[1]]+" → "+ACC[q[2]]+")"});
-        c.onclick=function(){fromS.value=q[1];toS.value=q[2];};chips.appendChild(c);
+        c.onclick=function(){fromS.value=q[1];toS.value=q[2];updCur();};chips.appendChild(c);
       });
       kids.push(chips);
     }
@@ -1162,11 +1193,13 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       var o={typ:finMode,amt:v,text:note.value.trim()};
       if(finMode==="out")o.from=fromS.value;
       if(finMode==="in")o.to=toS.value;
-      if(finMode==="move"){o.from=fromS.value;o.to=toS.value;if(o.from===o.to){berr.textContent="Von und Nach müssen verschieden sein.";return;}}
-      if(o.from&&f[o.from]-v<0&&!confirm(ACC[o.from]+" wird damit negativ ("+usdFmt(f[o.from]-v)+"). Trotzdem buchen?"))return;
-      if(!o.text)o.text=finMode==="in"?"Einnahme":finMode==="out"?"Ausgabe":(o.from==="konto"&&o.to==="bar"?"Abgehoben":o.from==="bar"&&o.to==="konto"?"Eingezahlt":o.to==="spar"?"Gespart":"Umgebucht");
+      if(finMode==="move"){o.from=fromS.value;o.to=toS.value;if(o.from===o.to){berr.textContent="Von und Nach müssen verschieden sein.";return;}
+        if(isPeso(o.from)!==isPeso(o.to)){berr.textContent="Dollar und Pesos lassen sich nicht ineinander umbuchen. Pesos gehen nur zwischen „Pesos bar“ und „Pesos beim NPC“.";return;}}
+      var A=o.from||o.to,fv=function(x){return accFmt(x,A)};
+      if(o.from&&f[o.from]-v<0&&!confirm(ACC[o.from]+" wird damit negativ ("+fv(f[o.from]-v)+"). Trotzdem buchen?"))return;
+      if(!o.text)o.text=finMode==="in"?"Einnahme":finMode==="out"?"Ausgabe":(o.from==="konto"&&o.to==="bar"?"Abgehoben":o.from==="bar"&&o.to==="konto"?"Eingezahlt":o.to==="spar"?"Gespart":o.to==="pnpc"?"Pesos eingelagert":o.from==="pnpc"?"Pesos abgeholt":"Umgebucht");
       book(o);
-      toast(finMode==="move"?usdFmt(v)+" von "+ACC[o.from]+" nach "+ACC[o.to]+" gebucht.":finMode==="in"?usdFmt(v)+" auf "+ACC[o.to]+" gebucht.":usdFmt(v)+" von "+ACC[o.from]+" abgezogen.");
+      toast(finMode==="move"?fv(v)+" von "+ACC[o.from]+" nach "+ACC[o.to]+" gebucht.":finMode==="in"?fv(v)+" auf "+ACC[o.to]+" gebucht.":fv(v)+" von "+ACC[o.from]+" abgezogen.");
       render();
     },"primary")]));
     kids.push(berr);
@@ -1193,7 +1226,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       },"danger")]));
     });
     var dS=el("select",{},[1,2,3,4,5,6,0].map(function(d){return el("option",{value:String(d),text:WDN[d]})}));
-    var lI=el("input",{maxLength:40,placeholder:"z. B. Miete"}),aI=el("input",{inputMode:"decimal",placeholder:"z. B. 400"}),fS=accSel("konto"),ferr=el("p",{className:"msg",role:"alert"});
+    var lI=el("input",{maxLength:40,placeholder:"z. B. Miete"}),aI=el("input",{inputMode:"decimal",placeholder:"z. B. 400"}),fS=accSel("konto",true),ferr=el("p",{className:"msg",role:"alert"});
     ed.appendChild(el("div",{className:"two"},[field("Wochentag",dS),field("Betrag in $",aI)]));
     ed.appendChild(el("div",{className:"two"},[field("Bezeichnung",lI),field("Abbuchen von",fS)]));
     ed.appendChild(el("div",{className:"row"},[btn("Hinzufügen",function(){
@@ -1215,7 +1248,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       if(ln.rest>0)box.appendChild(el("div",{className:"muted small",text:"Rate "+usdFmt(ln.rate)+" jeden "+WDN[ln.day]+" von "+ACC[ln.from]+(inf.n?" · noch "+plural(inf.n,"Rate","Raten")+" · fertig voraussichtlich am "+dmy(inf.end):"")}));
       var act=loanAct&&loanAct.id===ln.id?loanAct.mode:null;
       if(act==="pay"){
-        var pa=el("input",{inputMode:"decimal",placeholder:"z. B. 5000"}),ps=accSel("konto"),pv=el("p",{className:"muted small"}),pe=el("p",{className:"msg",role:"alert"});
+        var pa=el("input",{inputMode:"decimal",placeholder:"z. B. 5000"}),ps=accSel("konto",true),pv=el("p",{className:"muted small"}),pe=el("p",{className:"msg",role:"alert"});
         pa.oninput=function(){var v=amount(pa.value);if(isNaN(v)||v<=0){pv.textContent="";return;}var r=r2(Math.max(0,ln.rest-v)),n=ln.rate>0?Math.ceil(r2(r/ln.rate)):0;pv.textContent=r<=0?"Damit ist alles abbezahlt.":"Danach Rest "+usdFmt(r)+(n?" · noch "+plural(n,"Rate","Raten")+" statt "+inf.n:"");};
         box.appendChild(el("div",{className:"two"},[field("Sonderzahlung in $",pa),field("Bezahlt von",ps)]));
         box.appendChild(pv);
@@ -1230,7 +1263,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       }else if(act==="edit"){
         var ek=el("select",{},["Leasing","Kredit"].map(function(k){return el("option",{value:k,text:k,selected:k===ln.kind})}));
         var en=el("input",{value:ln.name,maxLength:40}),et=el("input",{value:String(ln.total).replace(".",","),inputMode:"decimal"}),er=el("input",{value:String(ln.rest).replace(".",","),inputMode:"decimal"});
-        var eb=el("input",{value:String(ln.rate).replace(".",","),inputMode:"decimal"}),ed2=el("select",{},[1,2,3,4,5,6,0].map(function(d){return el("option",{value:String(d),text:WDN[d],selected:d===ln.day})})),ef=accSel(ln.from),ee=el("p",{className:"msg",role:"alert"});
+        var eb=el("input",{value:String(ln.rate).replace(".",","),inputMode:"decimal"}),ed2=el("select",{},[1,2,3,4,5,6,0].map(function(d){return el("option",{value:String(d),text:WDN[d],selected:d===ln.day})})),ef=accSel(ln.from,true),ee=el("p",{className:"msg",role:"alert"});
         box.appendChild(el("div",{className:"two"},[field("Art",ek),field("Bezeichnung",en)]));
         box.appendChild(el("div",{className:"two"},[field("Gesamtbetrag in $",et),field("Restschuld in $",er)]));
         box.appendChild(el("div",{className:"two"},[field("Rate pro Woche in $",eb),field("Wochentag",ed2)]));
@@ -1257,7 +1290,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     lk.push(el("div",{className:"row"},[btn(loanOpen?"Kredit oder Leasing hinzufügen ▴":"Kredit oder Leasing hinzufügen ▾",function(){loanOpen=!loanOpen;render();})]));
     var nk=el("select",{},["Leasing","Kredit"].map(function(k){return el("option",{value:k,text:k})}));
     var nn=el("input",{maxLength:40,placeholder:"z. B. Sportwagen"}),nt=el("input",{inputMode:"decimal",placeholder:"optional, z. B. 80000"}),nr=el("input",{inputMode:"decimal",placeholder:"z. B. 52000"});
-    var nb=el("input",{inputMode:"decimal",placeholder:"z. B. 1500"}),nd=el("select",{},[1,2,3,4,5,6,0].map(function(d){return el("option",{value:String(d),text:WDN[d]})})),nf=accSel("konto"),ne=el("p",{className:"msg",role:"alert"});
+    var nb=el("input",{inputMode:"decimal",placeholder:"z. B. 1500"}),nd=el("select",{},[1,2,3,4,5,6,0].map(function(d){return el("option",{value:String(d),text:WDN[d]})})),nf=accSel("konto",true),ne=el("p",{className:"msg",role:"alert"});
     la.appendChild(el("div",{className:"two"},[field("Art",nk),field("Bezeichnung",nn)]));
     la.appendChild(el("div",{className:"two"},[field("Gesamtbetrag in $",nt),field("Noch offen (Restschuld) in $",nr)]));
     la.appendChild(el("div",{className:"two"},[field("Rate pro Woche in $",nb),field("Wochentag der Rate",nd)]));
@@ -1282,8 +1315,8 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       var d=new Date(o.t);
       lg.push(el("div",{className:"li"},[
         el("div",{},[el("div",{text:o.text||"Buchung"}),el("div",{className:"muted small",text:ddmm(d)+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+" · "+path})]),
-        el("div",{style:"text-align:right"},[el("div",{className:cls,style:"font-weight:600;white-space:nowrap",text:sign+usdFmt(o.amt)}),
-          el("button",{type:"button",className:"link small",text:"Stornieren",onclick:function(){if(!confirm("Buchung „"+(o.text||"Buchung")+"“ über "+usdFmt(o.amt)+" stornieren? Die Beträge werden zurückgebucht."))return;unbook(o.id);toast("Buchung storniert.");render();}})])]));
+        el("div",{style:"text-align:right"},[el("div",{className:cls,style:"font-weight:600;white-space:nowrap",text:sign+accFmt(o.amt,o.from||o.to)}),
+          el("button",{type:"button",className:"link small",text:"Stornieren",onclick:function(){if(!confirm("Buchung „"+(o.text||"Buchung")+"“ über "+accFmt(o.amt,o.from||o.to)+" stornieren? Die Beträge werden zurückgebucht."))return;unbook(o.id);toast("Buchung storniert.");render();}})])]));
     });
     if(f.log.length>15)lg.push(el("div",{className:"row"},[btn(finAll?"Weniger anzeigen":"Alle "+f.log.length+" Buchungen anzeigen",function(){finAll=!finAll;render();})]));
     w.appendChild(card("Verlauf",lg));
