@@ -218,6 +218,9 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
 :root{--inc:#2f9e44;--exp:#A8201A}
 :root[data-theme="dark"]{--inc:#2f9e44;--exp:#f0635a}
 .ftiles.pes{grid-template-columns:repeat(2,1fr)}
+.drow{display:flex;gap:8px;align-items:center}
+.drow input{flex:1;min-width:0}
+button.chip.on{background:var(--ui);color:var(--ui-ink);font-weight:600}
 </style>
 </head>
 <body>
@@ -346,7 +349,7 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     if(o.to)f[o.to]=r2(f[o.to]+o.amt);
     if(o.fix)f.paid[o.fix]=1;
     if(o.loan){var ln=loanById(o.loan);if(ln)ln.rest=r2(Math.max(0,ln.rest-o.amt));}
-    o.t=Date.now();o.id="b"+o.t+Math.random().toString(36).slice(2,6);
+    o.t=o.t||Date.now();o.id="b"+Date.now()+Math.random().toString(36).slice(2,6);
     f.log.unshift(o);if(f.log.length>1000)f.log.length=1000;
     persist();return o;
   }
@@ -1186,11 +1189,20 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
       });
       kids.push(chips);
     }
+    var today=isoDay(new Date()),yd=new Date();yd.setDate(yd.getDate()-1);var yday=isoDay(yd);
+    var dI=el("input",{type:"date",value:today,max:today});dI.setAttribute("aria-label","Datum der Buchung");
+    var cT=el("button",{type:"button",className:"chip",text:"Heute"}),cY=el("button",{type:"button",className:"chip",text:"Gestern"});
+    function updD(){cT.className="chip"+(dI.value===today?" on":"");cY.className="chip"+(dI.value===yday?" on":"");}
+    cT.onclick=function(){dI.value=today;updD();};cY.onclick=function(){dI.value=yday;updD();};dI.onchange=updD;updD();
+    kids.push(el("div",{},[el("label",{text:"Datum"}),el("div",{className:"drow"},[dI,cT,cY])]));
     kids.push(field("Notiz",note));
     kids.push(el("div",{className:"row"},[btn("Buchen",function(){
       var v=amount(amt.value);
       if(isNaN(v)||v<=0){berr.textContent="Bitte gib einen Betrag größer als 0 ein.";return;}
       var o={typ:finMode,amt:v,text:note.value.trim()};
+      var dv=dI.value||today;
+      if(dv>today){berr.textContent="Das Datum darf nicht in der Zukunft liegen.";return;}
+      if(dv!==today){var pp=dv.split("-");o.t=new Date(+pp[0],+pp[1]-1,+pp[2],12,0).getTime();o.bd=1;}
       if(finMode==="out")o.from=fromS.value;
       if(finMode==="in")o.to=toS.value;
       if(finMode==="move"){o.from=fromS.value;o.to=toS.value;if(o.from===o.to){berr.textContent="Von und Nach müssen verschieden sein.";return;}
@@ -1309,12 +1321,13 @@ button.link.small{padding:2px 0;min-height:0;font-size:.78rem;color:var(--muted)
     // Verlauf
     var lg=[];
     if(!f.log.length)lg.push(el("p",{className:"muted",text:"Noch keine Buchungen."}));
-    (finAll?f.log:f.log.slice(0,15)).forEach(function(o){
+    var logS=f.log.slice().sort(function(a,b){return b.t-a.t});
+    (finAll?logS:logS.slice(0,15)).forEach(function(o){
       var sign=o.to&&!o.from?"+":o.from&&!o.to?"−":"",cls=sign==="+"?"pos":sign==="−"?"neg":"";
       var path=o.from&&o.to?ACC[o.from]+" → "+ACC[o.to]:o.from?"von "+ACC[o.from]:"auf "+ACC[o.to];
       var d=new Date(o.t);
       lg.push(el("div",{className:"li"},[
-        el("div",{},[el("div",{text:o.text||"Buchung"}),el("div",{className:"muted small",text:ddmm(d)+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+" · "+path})]),
+        el("div",{},[el("div",{text:o.text||"Buchung"}),el("div",{className:"muted small",text:ddmm(d)+(o.bd?" (nachgetragen)":" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2))+" · "+path})]),
         el("div",{style:"text-align:right"},[el("div",{className:cls,style:"font-weight:600;white-space:nowrap",text:sign+accFmt(o.amt,o.from||o.to)}),
           el("button",{type:"button",className:"link small",text:"Stornieren",onclick:function(){if(!confirm("Buchung „"+(o.text||"Buchung")+"“ über "+accFmt(o.amt,o.from||o.to)+" stornieren? Die Beträge werden zurückgebucht."))return;unbook(o.id);toast("Buchung storniert.");render();}})])]));
     });
