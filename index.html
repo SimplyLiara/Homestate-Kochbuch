@@ -457,6 +457,16 @@ button.chip.on{background:var(--ui);color:var(--ui-ink);font-weight:600}
     }
     return card("Wochenübersicht",kids);
   }
+  function datePick(){
+    var today=isoDay(new Date()),yd=new Date();yd.setDate(yd.getDate()-1);var yday=isoDay(yd);
+    var dI=el("input",{type:"date",value:today,max:today});dI.setAttribute("aria-label","Datum");
+    var cT=el("button",{type:"button",className:"chip",text:"Heute"}),cY=el("button",{type:"button",className:"chip",text:"Gestern"});
+    function upd(){cT.className="chip"+(dI.value===today?" on":"");cY.className="chip"+(dI.value===yday?" on":"");}
+    cT.onclick=function(){dI.value=today;upd();};cY.onclick=function(){dI.value=yday;upd();};dI.onchange=upd;upd();
+    return {node:el("div",{},[el("label",{text:"Datum"}),el("div",{className:"drow"},[dI,cT,cY])]),
+      // liefert {} für heute, {t,bd} für früher, null für Zukunft
+      when:function(){var v=dI.value||today;if(v>today)return null;if(v===today)return {};var p=v.split("-");return {t:new Date(+p[0],+p[1]-1,+p[2],12,0).getTime(),bd:1};}};
+  }
   function dmy(d){return ddmm(d)+d.getFullYear();}
   function weekStart(d){d=new Date(d.getFullYear(),d.getMonth(),d.getDate());var wd=(d.getDay()+6)%7;d.setDate(d.getDate()-wd);return d;}
   function isoDay(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
@@ -466,16 +476,25 @@ button.chip.on{background:var(--ui);color:var(--ui-ink);font-weight:600}
     var items=f.fix.concat(f.loans.filter(function(l){return l.rest>0&&l.rate>0}).map(function(l){
       return {id:l.id,day:l.day,label:"Rate "+l.kind+" "+l.name,amt:Math.min(l.rate,l.rest),from:l.from,loan:l.id};
     }));
-    return items.map(function(x){
+    var pws=new Date(ws);pws.setDate(ws.getDate()-7);
+    var out=[];
+    items.forEach(function(x){
       var d=new Date(ws);d.setDate(ws.getDate()+((x.day+6)%7));
       var key=x.id+"|"+isoDay(ws),days=Math.round((d-t0)/864e5);
-      return {x:x,date:d,key:key,paid:!!f.paid[key],due:days<=0,days:days};
-    }).sort(function(a,b){return a.date-b.date||a.x.label.localeCompare(b.x.label,"de")});
+      out.push({x:x,date:d,key:key,paid:!!f.paid[key],due:days<=0,days:days});
+      // Vorwoche: nur unbezahlte, die es damals schon gab
+      var pd=new Date(pws);pd.setDate(pws.getDate()+((x.day+6)%7));
+      var pkey=x.id+"|"+isoDay(pws),made=parseInt(String(x.id).slice(1),10);
+      if(!f.paid[pkey]&&isFinite(made)&&made<pd.getTime()+864e5)out.push({x:x,date:pd,key:pkey,paid:false,due:true,days:Math.round((pd-t0)/864e5),prev:true});
+    });
+    return out.sort(function(a,b){return a.date-b.date||a.x.label.localeCompare(b.x.label,"de")});
   }
   function payFix(o){
     var f=fin();
     if(f[o.x.from]-o.x.amt<0&&!confirm(ACC[o.x.from]+" wird damit negativ ("+usdFmt(f[o.x.from]-o.x.amt)+"). Trotzdem bezahlen?"))return;
-    book({typ:"fix",from:o.x.from,amt:o.x.amt,text:o.x.label+" ("+WDN[o.x.day]+")",fix:o.key,loan:o.x.loan||undefined});
+    var bk={typ:"fix",from:o.x.from,amt:o.x.amt,text:o.x.label+" ("+WDN[o.x.day]+")",fix:o.key,loan:o.x.loan||undefined};
+    if(o.days<0){bk.t=new Date(o.date.getFullYear(),o.date.getMonth(),o.date.getDate(),12,0).getTime();bk.bd=1;}
+    book(bk);
     toast(o.x.label+" bezahlt: "+usdFmt(o.x.amt)+" von "+ACC[o.x.from]+".");render();
   }
   function packs(){if(!L.p)L.p={};return L.p;}
@@ -1219,7 +1238,7 @@ button.chip.on{background:var(--ui);color:var(--ui-ink);font-weight:600}
     w.appendChild(weekView());
     // Fixkosten
     var fw=fixWeek(),ws=weekStart(new Date()),we=new Date(ws);we.setDate(ws.getDate()+6);
-    var sumAll=fw.reduce(function(s,o){return s+o.x.amt},0),sumOpen=fw.filter(function(o){return !o.paid}).reduce(function(s,o){return s+o.x.amt},0);
+    var sumAll=fw.filter(function(o){return !o.prev}).reduce(function(s,o){return s+o.x.amt},0),sumOpen=fw.filter(function(o){return !o.paid}).reduce(function(s,o){return s+o.x.amt},0);
     var fk=[el("p",{className:"muted small",style:"margin:0 0 4px",text:"Woche "+ddmm(ws)+" bis "+ddmm(we)+(fw.length?" · zusammen "+usdFmt(sumAll)+" · noch offen "+usdFmt(sumOpen):"")})];
     if(!fw.length)fk.push(el("p",{className:"muted",text:"Noch keine Fixkosten eingetragen. Lege sie unten unter „Fixkosten bearbeiten“ an, z. B. Dienstag 400 $."}));
     fw.forEach(function(o){
@@ -1263,12 +1282,14 @@ button.chip.on{background:var(--ui);color:var(--ui-ink);font-weight:600}
         var pa=el("input",{inputMode:"decimal",placeholder:"z. B. 5000"}),ps=accSel("konto",true),pv=el("p",{className:"muted small"}),pe=el("p",{className:"msg",role:"alert"});
         pa.oninput=function(){var v=amount(pa.value);if(isNaN(v)||v<=0){pv.textContent="";return;}var r=r2(Math.max(0,ln.rest-v)),n=ln.rate>0?Math.ceil(r2(r/ln.rate)):0;pv.textContent=r<=0?"Damit ist alles abbezahlt.":"Danach Rest "+usdFmt(r)+(n?" · noch "+plural(n,"Rate","Raten")+" statt "+inf.n:"");};
         box.appendChild(el("div",{className:"two"},[field("Sonderzahlung in $",pa),field("Bezahlt von",ps)]));
+        var dp=datePick();box.appendChild(dp.node);
         box.appendChild(pv);
         box.appendChild(el("div",{className:"row"},[btn("Sonderzahlung buchen",function(){
           var v=amount(pa.value);if(isNaN(v)||v<=0){pe.textContent="Bitte gib einen Betrag größer als 0 ein.";return;}
           if(v>ln.rest){if(!confirm("Das ist mehr als die Restschuld ("+usdFmt(ln.rest)+"). Nur die Restschuld zahlen?"))return;v=ln.rest;}
           if(f[ps.value]-v<0&&!confirm(ACC[ps.value]+" wird damit negativ ("+usdFmt(f[ps.value]-v)+"). Trotzdem buchen?"))return;
-          book({typ:"loan",from:ps.value,amt:v,text:"Sonderzahlung "+ln.kind+" "+ln.name,loan:ln.id});loanAct=null;
+          var wn=dp.when();if(!wn){pe.textContent="Das Datum darf nicht in der Zukunft liegen.";return;}
+          book(Object.assign({typ:"loan",from:ps.value,amt:v,text:"Sonderzahlung "+ln.kind+" "+ln.name,loan:ln.id},wn));loanAct=null;
           toast("Sonderzahlung "+usdFmt(v)+" gebucht. Rest jetzt "+usdFmt(ln.rest)+".");render();
         },"primary"),btn("Abbrechen",function(){loanAct=null;render();})]));
         box.appendChild(pe);
